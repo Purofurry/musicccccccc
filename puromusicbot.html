@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PuroMusicBot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;600;700;900&family=Share+Tech+Mono&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+:root {
+  --bg:        #06080f;
+  --bg2:       #0c1120;
+  --bg3:       #111827;
+  --card:      rgba(255,255,255,0.03);
+  --border:    rgba(255,255,255,0.07);
+  --border2:   rgba(255,255,255,0.12);
+  --cyan:      #00e5ff;
+  --cyan-dim:  rgba(0,229,255,0.15);
+  --cyan-glow: rgba(0,229,255,0.4);
+  --amber:     #fbbf24;
+  --amber-dim: rgba(251,191,36,0.12);
+  --green:     #34d399;
+  --red:       #f87171;
+  --purple:    #a78bfa;
+  --text:      #e2e8f0;
+  --muted:     #4b5563;
+  --muted2:    #6b7280;
+  --font-head: 'Exo 2', sans-serif;
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-body: 'Barlow', sans-serif;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── Noise texture overlay ── */
+body::before {
+  content:'';
+  position:fixed; inset:0; z-index:0; pointer-events:none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  opacity:0.4;
+}
+
+/* ─── MAIN DASHBOARD ───────────────────────────────── */
+#dashboard {
+  display: block;
+  min-height: 100vh;
+  position: relative; z-index:1;
+}
+
+/* ── Header bar ── */
+.header {
+  background: rgba(6,8,15,0.9);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  padding: 0 28px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky; top:0; z-index:50;
+}
+
+.header-logo {
+  font-family: var(--font-head);
+  font-weight: 900;
+  font-size: 1.35rem;
+  letter-spacing: -0.5px;
+  color: var(--text);
+}
+.header-logo span { color: var(--cyan); }
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.status-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: background 0.3s;
+}
+.status-dot.on    { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.status-dot.play  { background: var(--cyan);  box-shadow: 0 0 6px var(--cyan); animation: pulse 1.5s ease infinite; }
+.status-dot.pause { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+/* ── Grid layout ── */
+.grid {
+  display: grid;
+  grid-template-columns: 300px 1fr 280px;
+  grid-template-rows: auto auto auto;
+  gap: 16px;
+  padding: 20px 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+/* ── Cards ── */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  backdrop-filter: blur(8px);
+  transition: border-color 0.3s;
+}
+.card:hover { border-color: var(--border2); }
+.card.active-glow { border-color: rgba(0,229,255,0.3); box-shadow: 0 0 30px rgba(0,229,255,0.06); }
+
+.card-title {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--muted2);
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-title::after {
+  content:'';
+  flex:1;
+  height:1px;
+  background: var(--border);
+}
+
+/* ── Now Playing card ── */
+.np-card { grid-column: 1; grid-row: 1 / 3; }
+
+.now-playing-title {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--text);
+  line-height: 1.4;
+  min-height: 2.8rem;
+  margin-bottom: 14px;
+  word-break: break-word;
+}
+
+.waveform {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 48px;
+  margin-bottom: 20px;
+}
+.waveform-bar {
+  flex: 1;
+  background: var(--cyan);
+  border-radius: 2px 2px 0 0;
+  opacity: 0.3;
+  height: 4px;
+  transition: height 0.1s;
+}
+.waveform-bar.active {
+  opacity: 0.9;
+  animation: wave var(--dur, 0.8s) ease-in-out infinite alternate;
+}
+@keyframes wave { to { height: var(--h, 40px); } }
+
+.vc-info {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  margin-bottom: 14px;
+}
+.vc-info-label { color: var(--muted2); font-size: 0.65rem; letter-spacing:2px; margin-bottom:4px; }
+.vc-info-value { color: var(--cyan); }
+
+.vc-connect-btn {
+  width: 100%;
+  background: var(--cyan-dim);
+  border: 1px solid rgba(0,229,255,0.3);
+  color: var(--cyan);
+  border-radius: 10px;
+  padding: 10px;
+  font-family: var(--font-head);
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.vc-connect-btn:hover { background: rgba(0,229,255,0.25); box-shadow: 0 0 16px var(--cyan-dim); }
+
+/* ── Controls card ── */
+.controls-card { grid-column: 2; grid-row: 1; }
+
+.search-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.search-input {
+  flex: 1;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search-input::placeholder { color: var(--muted); }
+.search-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px var(--cyan-dim);
+}
+
+.btn {
+  border: none;
+  border-radius: 10px;
+  padding: 12px 20px;
+  font-family: var(--font-head);
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.18s;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.btn:active { transform: scale(0.96); }
+
+.btn-cyan  { background: var(--cyan);  color:#000; }
+.btn-cyan:hover  { box-shadow: 0 0 20px var(--cyan-glow); }
+
+.btn-ghost { background: var(--card); border: 1px solid var(--border2); color: var(--text); }
+.btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+
+.btn-red   { background: rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.3); color: var(--red); }
+.btn-red:hover   { background: rgba(248,113,113,0.22); }
+
+.btn-amber { background: var(--amber-dim); border:1px solid rgba(251,191,36,0.3); color: var(--amber); }
+.btn-amber:hover { background: rgba(251,191,36,0.22); }
+
+.btn-green { background: rgba(52,211,153,0.1); border:1px solid rgba(52,211,153,0.3); color: var(--green); }
+.btn-green:hover { background: rgba(52,211,153,0.2); }
+
+.transport {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.transport .btn { padding: 12px 18px; flex:1; justify-content:center; }
+
+/* ── Queue card ── */
+.queue-card { grid-column: 3; grid-row: 1 / 3; }
+
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.queue-list::-webkit-scrollbar { width:4px; }
+.queue-list::-webkit-scrollbar-track { background:transparent; }
+.queue-list::-webkit-scrollbar-thumb { background:var(--muted); border-radius:2px; }
+
+.queue-item {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: slideIn 0.25s ease;
+}
+@keyframes slideIn { from{opacity:0;transform:translateX(10px)} to{opacity:1;transform:none} }
+
+.queue-num {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  min-width: 18px;
+}
+.queue-title {
+  font-size: 0.85rem;
+  color: var(--text);
+  flex:1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.queue-empty {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+  padding: 24px 0;
+}
+
+/* ── Guess game card ── */
+.guess-card { grid-column: 2; grid-row: 2; }
+
+.guess-clues {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.clue-box {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  text-align: center;
+}
+.clue-label { font-family:var(--font-mono); font-size:0.62rem; color:var(--muted2); letter-spacing:2px; margin-bottom:6px; }
+.clue-value { font-family:var(--font-mono); font-size:1rem; color:var(--cyan); }
+.clue-value.hidden { color:var(--muted); }
+
+.hint-row { display:flex; gap:10px; margin-bottom:14px; }
+.hint-row .clue-box { flex:1; }
+
+.guess-input-row {
+  display: flex;
+  gap: 10px;
+}
+.guess-input {
+  flex:1;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  padding: 11px 16px;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.guess-input:focus { border-color:var(--purple); box-shadow:0 0 0 3px rgba(167,139,250,0.15); }
+.guess-input::placeholder { color:var(--muted); }
+
+.guess-controls {
+  display: flex;
+  gap: 10px;
+}
+
+/* ── Logs card ── */
+.logs-card { grid-column: 1 / 4; grid-row: 3; }
+
+.logs-inner {
+  background: rgba(0,0,0,0.3);
+  border-radius: 10px;
+  padding: 14px 16px;
+  height: 160px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+.logs-inner::-webkit-scrollbar { width:4px; }
+.logs-inner::-webkit-scrollbar-track { background:transparent; }
+.logs-inner::-webkit-scrollbar-thumb { background:var(--muted); border-radius:2px; }
+
+.log-entry {
+  display: flex;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn { from{opacity:0} to{opacity:1} }
+.log-ts  { color: var(--muted); min-width: 58px; }
+.log-msg { color: var(--muted2); flex:1; }
+
+/* ── Voice connect modal ── */
+.modal-overlay {
+  position: fixed; inset:0; z-index:200;
+  background: rgba(0,0,0,0.7);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.modal-overlay.open { display:flex; }
+
+.modal {
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 16px;
+  padding: 32px;
+  width: 400px;
+  max-height: 80vh;
+  overflow-y: auto;
+  box-shadow: 0 40px 80px rgba(0,0,0,0.6);
+  animation: fadeUp 0.3s ease;
+}
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(30px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+.modal h2 {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 1.2rem;
+  margin-bottom: 20px;
+  color: var(--text);
+}
+.modal-close {
+  float:right;
+  background:none;
+  border:none;
+  color:var(--muted2);
+  cursor:pointer;
+  font-size:1.2rem;
+  line-height:1;
+}
+.modal-close:hover { color:var(--text); }
+
+.select-label { font-size:0.8rem; color:var(--muted2); margin-bottom:8px; }
+.modal-select {
+  width:100%;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border2);
+  border-radius:10px;
+  padding:10px 14px;
+  color:var(--text);
+  font-family:var(--font-body);
+  font-size:0.9rem;
+  outline:none;
+  margin-bottom:16px;
+  cursor:pointer;
+}
+.modal-select:focus { border-color:var(--cyan); }
+
+/* ── Notifications ── */
+.notif-container {
+  position: fixed;
+  bottom: 28px; right: 28px;
+  z-index:300;
+  display:flex;
+  flex-direction:column-reverse;
+  gap:10px;
+}
+.notif {
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  padding: 14px 18px;
+  font-size: 0.88rem;
+  min-width: 240px;
+  max-width: 360px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  animation: notifIn 0.35s cubic-bezier(.175,.885,.32,1.275) both;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+@keyframes notifIn { from{opacity:0;transform:translateX(20px)} to{opacity:1;transform:none} }
+.notif-icon { font-size:1.1rem; }
+.notif.success { border-color:rgba(52,211,153,0.35); }
+.notif.error   { border-color:rgba(248,113,113,0.35); }
+.notif.info    { border-color:rgba(0,229,255,0.25); }
+.notif.warn    { border-color:rgba(251,191,36,0.35); }
+
+/* ── Game won overlay ── */
+.game-won-overlay {
+  position:fixed; inset:0; z-index:400;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  background:rgba(0,0,0,0.8);
+  backdrop-filter:blur(6px);
+}
+.game-won-overlay.show { display:flex; animation:fadeIn 0.4s ease; }
+.game-won-card {
+  background: var(--bg2);
+  border: 2px solid var(--green);
+  border-radius: 20px;
+  padding: 48px 52px;
+  text-align:center;
+  box-shadow: 0 0 60px rgba(52,211,153,0.2);
+  animation: fadeUp 0.5s ease;
+}
+.game-won-emoji { font-size:4rem; margin-bottom:16px; }
+.game-won-title { font-family:var(--font-head); font-weight:900; font-size:2.2rem; color:var(--green); margin-bottom:10px; }
+.game-won-answer { font-family:var(--font-mono); font-size:1.2rem; color:var(--cyan); margin-bottom:24px; }
+.game-won-winner { color:var(--muted2); font-size:0.9rem; margin-bottom:28px; }
+
+/* ── Seek / progress bar ── */
+.seek-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.seek-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted2);
+  min-width: 36px;
+  text-align: center;
+}
+.seek-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border2);
+  outline: none;
+  cursor: pointer;
+  position: relative;
+}
+.seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--cyan);
+  cursor: pointer;
+  box-shadow: 0 0 6px var(--cyan-glow);
+  transition: transform 0.1s;
+}
+.seek-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
+.seek-slider::-moz-range-thumb {
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--cyan);
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 0 6px var(--cyan-glow);
+}
+/* filled track */
+.seek-slider {
+  background: linear-gradient(to right, var(--cyan) 0%, var(--border2) 0%);
+}
+
+/* ── Search tabs ── */
+.search-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.stab {
+  flex: 1;
+  background: var(--card);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-family: var(--font-head);
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--muted2);
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.stab:hover { border-color: var(--cyan); color: var(--text); }
+.stab.active { background: var(--cyan-dim); border-color: var(--cyan); color: var(--cyan); }
+
+/* ── YouTube results ── */
+#yt-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+#yt-results::-webkit-scrollbar { width:4px; }
+#yt-results::-webkit-scrollbar-track { background:transparent; }
+#yt-results::-webkit-scrollbar-thumb { background:var(--muted); border-radius:2px; }
+
+.yt-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s;
+  animation: slideIn 0.2s ease;
+}
+.yt-result:hover { border-color: var(--cyan); background: var(--cyan-dim); }
+
+.yt-thumb {
+  width: 64px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: var(--bg3);
+  flex-shrink: 0;
+}
+.yt-thumb-placeholder {
+  width: 64px;
+  height: 36px;
+  border-radius: 5px;
+  background: var(--bg3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+.yt-info { flex: 1; min-width: 0; }
+.yt-title {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+.yt-meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted2);
+}
+.yt-play-btn {
+  background: var(--cyan-dim);
+  border: 1px solid rgba(0,229,255,0.3);
+  border-radius: 6px;
+  color: var(--cyan);
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.18s;
+}
+.yt-play-btn:hover { background: rgba(0,229,255,0.3); }
+
+.yt-searching {
+  text-align: center;
+  padding: 24px 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted2);
+}
+.yt-searching .spinner {
+  display: inline-block;
+  width: 18px; height: 18px;
+  border: 2px solid var(--border2);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  margin-bottom: 8px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.yt-empty {
+  text-align: center;
+  padding: 24px 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Responsive tweaks */
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: 1fr 1fr; }
+  .np-card   { grid-column:1; grid-row:1; }
+  .controls-card { grid-column:2; grid-row:1; }
+  .queue-card    { grid-column:1/3; grid-row:2; }
+  .guess-card    { grid-column:1/3; grid-row:3; }
+  .logs-card     { grid-column:1/3; grid-row:4; }
+}
+@media (max-width: 700px) {
+  .grid { grid-template-columns:1fr; padding:12px; }
+  .np-card,.controls-card,.queue-card,.guess-card,.logs-card { grid-column:1; grid-row:auto; }
+}
+</style>
+</head>
+<body>
+
+<!-- ─── DASHBOARD ─────────────────────────────────────── -->
+<div id="dashboard">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-logo">Puro<span>Music</span>Bot</div>
+    <div class="header-right">
+      <div class="status-pill">
+        <div class="status-dot" id="status-dot"></div>
+        <span id="status-text" style="font-size:0.78rem;">Connecting…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Grid -->
+  <div class="grid">
+
+    <!-- NOW PLAYING card -->
+    <div class="card np-card" id="np-card">
+      <div class="card-title">Now Playing</div>
+      <div class="now-playing-title" id="np-title">Nothing playing</div>
+      <div class="waveform" id="waveform"></div>
+
+      <!-- Seek bar -->
+      <div class="seek-row" id="seek-row" style="display:none">
+        <span class="seek-time" id="seek-cur">0:00</span>
+        <input class="seek-slider" id="seek-slider" type="range"
+               min="0" max="100" value="0" step="1"
+               oninput="onSeekInput(this)"
+               onchange="onSeekCommit(this)">
+        <span class="seek-time" id="seek-dur">0:00</span>
+      </div>
+      <div class="vc-info">
+        <div class="vc-info-label">Voice Channel</div>
+        <div class="vc-info-value" id="vc-name-display">Not connected</div>
+      </div>
+      <button class="vc-connect-btn" onclick="openVcModal()">⚡ Connect to Voice</button>
+    </div>
+
+    <!-- CONTROLS card -->
+    <div class="card controls-card">
+      <div class="card-title">Controls</div>
+
+      <!-- Search tabs -->
+      <div class="search-tabs">
+        <button class="stab active" id="tab-search" onclick="switchTab('search')">🔍 YouTube Search</button>
+        <button class="stab" id="tab-direct" onclick="switchTab('direct')">▶ Play Direct</button>
+      </div>
+
+      <!-- YouTube search panel -->
+      <div id="panel-search">
+        <div class="search-row">
+          <input class="search-input" id="yt-search-input" type="text"
+                 placeholder="Search YouTube…"
+                 onkeydown="if(event.key==='Enter')doYtSearch()">
+          <button class="btn btn-cyan" onclick="doYtSearch()" id="yt-search-btn">Search</button>
+        </div>
+        <div id="yt-results"></div>
+      </div>
+
+      <!-- Direct play panel -->
+      <div id="panel-direct" style="display:none">
+        <div class="search-row">
+          <input class="search-input" id="search-input" type="text"
+                 placeholder="Song name or YouTube URL…"
+                 onkeydown="if(event.key==='Enter')playQuery()">
+          <button class="btn btn-cyan" onclick="playQuery()">▶ Play</button>
+        </div>
+      </div>
+
+      <!-- Transport controls (always visible) -->
+      <div class="transport" style="margin-top:14px;">
+        <button class="btn btn-ghost"  onclick="sock.emit('pause')"  title="Pause">⏸ Pause</button>
+        <button class="btn btn-ghost"  onclick="sock.emit('resume')" title="Resume">▶ Resume</button>
+        <button class="btn btn-amber"  onclick="sock.emit('skip')"   title="Skip">⏭ Skip</button>
+        <button class="btn btn-red"    onclick="sock.emit('stop')"   title="Stop">⏹ Stop</button>
+      </div>
+    </div>
+
+    <!-- QUEUE card -->
+    <div class="card queue-card">
+      <div class="card-title">Queue</div>
+      <div class="queue-list" id="queue-list">
+        <div class="queue-empty">Queue is empty</div>
+      </div>
+    </div>
+
+    <!-- GUESS GAME card -->
+    <div class="card guess-card" id="guess-card">
+      <div class="card-title">🎮 Guess the Song</div>
+
+      <!-- When no game active -->
+      <div id="guess-idle">
+        <p style="color:var(--muted2);font-size:0.9rem;margin-bottom:16px;">
+          The bot plays a mystery song — guess the name to win!
+        </p>
+        <button class="btn btn-cyan" onclick="startGuess()" style="width:100%;justify-content:center;">
+          🎲 Start Guess Game
+        </button>
+      </div>
+
+      <!-- When game active -->
+      <div id="guess-active" style="display:none">
+        <div class="guess-clues">
+          <div class="clue-box">
+            <div class="clue-label">Duration</div>
+            <div class="clue-value" id="g-duration">—</div>
+          </div>
+          <div class="clue-box">
+            <div class="clue-label">Views</div>
+            <div class="clue-value" id="g-views">—</div>
+          </div>
+          <div class="clue-box">
+            <div class="clue-label">Released</div>
+            <div class="clue-value" id="g-upload">—</div>
+          </div>
+        </div>
+        <div class="hint-row" id="hint-row" style="display:none">
+          <div class="clue-box" id="h-genre" style="display:none">
+            <div class="clue-label">Genre</div>
+            <div class="clue-value" id="g-genre">—</div>
+          </div>
+          <div class="clue-box" id="h-artist" style="display:none">
+            <div class="clue-label">Artist</div>
+            <div class="clue-value" id="g-artist">—</div>
+          </div>
+          <div class="clue-box" id="h-letters" style="display:none">
+            <div class="clue-label">First Letters</div>
+            <div class="clue-value" id="g-letters" style="font-size:0.8rem">—</div>
+          </div>
+        </div>
+        <div class="guess-input-row" style="margin-bottom:12px;">
+          <input class="guess-input" id="guess-input" type="text"
+                 placeholder="Type your guess…"
+                 onkeydown="if(event.key==='Enter')submitGuess()">
+          <button class="btn btn-cyan" onclick="submitGuess()">Guess!</button>
+        </div>
+        <div class="guess-controls">
+          <button class="btn btn-ghost" onclick="sock.emit('get_hint')" style="flex:1;justify-content:center;">💡 Hint</button>
+          <button class="btn btn-red"   onclick="sock.emit('end_guess')" style="flex:1;justify-content:center;">🏳 Give Up</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOGS card -->
+    <div class="card logs-card">
+      <div class="card-title">System Logs</div>
+      <div class="logs-inner" id="logs-inner"></div>
+    </div>
+
+  </div><!-- /grid -->
+</div><!-- /dashboard -->
+
+<!-- ─── VC MODAL ──────────────────────────────────────── -->
+<div class="modal-overlay" id="vc-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeVcModal()">✕</button>
+    <h2>⚡ Connect to Voice</h2>
+    <div class="select-label">Server</div>
+    <select class="modal-select" id="guild-select" onchange="populateChannels()">
+      <option value="">Select server…</option>
+    </select>
+    <div class="select-label">Voice Channel</div>
+    <select class="modal-select" id="channel-select">
+      <option value="">Select channel…</option>
+    </select>
+    <button class="btn btn-cyan" style="width:100%;justify-content:center;margin-top:8px;" onclick="connectVc()">
+      Connect
+    </button>
+  </div>
+</div>
+
+<!-- ─── NOTIFICATIONS ─────────────────────────────────── -->
+<div class="notif-container" id="notif-container"></div>
+
+<!-- ─── GAME WON OVERLAY ──────────────────────────────── -->
+<div class="game-won-overlay" id="game-won-overlay">
+  <div class="game-won-card">
+    <div class="game-won-emoji">🎉</div>
+    <div class="game-won-title">Correct!</div>
+    <div class="game-won-winner" id="won-winner"></div>
+    <div style="color:var(--muted2);font-size:0.85rem;margin-bottom:6px;">The song was:</div>
+    <div class="game-won-answer" id="won-answer"></div>
+    <button class="btn btn-cyan" onclick="closeGameWon()" style="margin-top:8px;">Close</button>
+  </div>
+</div>
+
+<script>
+// ── Socket.IO — auto-connect, no login required ───────
+const sock = io();
+let guildsData = [];
+
+sock.on('connect', () => {
+  buildWaveform();
+  sock.emit('get_guilds');
+});
+
+sock.on('connect_error', () => {
+  document.getElementById('status-text').textContent = 'Cannot connect — is bot.py running?';
+});
+
+// ── Status ────────────────────────────────────────────
+sock.on('status', s => {
+  const dot  = document.getElementById('status-dot');
+  const stxt = document.getElementById('status-text');
+
+  document.getElementById('np-title').textContent = s.now_playing || 'Nothing playing';
+
+  const bars = document.querySelectorAll('.waveform-bar');
+  bars.forEach(b => b.classList.toggle('active', s.vc_state === 'playing'));
+
+  dot.className = 'status-dot' + (
+    !s.connected    ? '' :
+    s.vc_state==='playing' ? ' play' :
+    s.vc_state==='paused'  ? ' pause' : ' on'
+  );
+
+  stxt.textContent = s.connected
+    ? `${s.vc_name} · ${s.vc_state}`
+    : 'Not connected';
+
+  document.getElementById('vc-name-display').textContent =
+    s.connected ? `${s.vc_name} (${s.vc_guild})` : 'Not connected';
+
+  document.getElementById('np-card').classList.toggle('active-glow', s.vc_state === 'playing');
+
+  // Seek bar
+  updateSeekBar(s.pos || 0, s.dur || 0);
+
+  renderQueue(s.queue || []);
+
+  document.getElementById('guess-idle').style.display   = s.game_active ? 'none'  : 'block';
+  document.getElementById('guess-active').style.display = s.game_active ? 'block' : 'none';
+});
+
+// ── Queue ─────────────────────────────────────────────
+function renderQueue(items) {
+  const el = document.getElementById('queue-list');
+  if (!items.length) { el.innerHTML = '<div class="queue-empty">Queue is empty</div>'; return; }
+  el.innerHTML = items.map((t,i) =>
+    `<div class="queue-item">
+      <span class="queue-num">${i+1}</span>
+      <span class="queue-title" title="${esc(t)}">${esc(t)}</span>
+    </div>`).join('');
+}
+
+// ── Play ──────────────────────────────────────────────
+function playQuery() {
+  const q = document.getElementById('search-input').value.trim();
+  if (!q) return;
+  sock.emit('play', { query: q });
+  document.getElementById('search-input').value = '';
+}
+
+// ── Guess game ────────────────────────────────────────
+function startGuess() { sock.emit('start_guess'); }
+
+function submitGuess() {
+  const g = document.getElementById('guess-input').value.trim();
+  if (!g) return;
+  sock.emit('web_guess', { guess: g });
+  document.getElementById('guess-input').value = '';
+}
+
+sock.on('game_started', d => {
+  document.getElementById('g-duration').textContent = d.duration || '—';
+  document.getElementById('g-views').textContent    = d.views    || '—';
+  document.getElementById('g-upload').textContent   = d.upload   || '—';
+  ['h-genre','h-artist','h-letters'].forEach(id => document.getElementById(id).style.display='none');
+  document.getElementById('hint-row').style.display = 'none';
+  showNotif('success','🎲 Guess game started! Listen and guess the song!');
+});
+
+sock.on('hint_update', d => {
+  document.getElementById('hint-row').style.display = 'flex';
+  if (d.genre)  { document.getElementById('h-genre').style.display='block'; document.getElementById('g-genre').textContent=d.genre; }
+  if (d.channel){ document.getElementById('h-artist').style.display='block'; document.getElementById('g-artist').textContent=d.channel; }
+  if (d.first_letters){ document.getElementById('h-letters').style.display='block'; document.getElementById('g-letters').textContent=d.first_letters; }
+});
+
+sock.on('game_won', d => {
+  document.getElementById('won-winner').textContent = '🏆 ' + d.winner;
+  document.getElementById('won-answer').textContent  = d.answer;
+  document.getElementById('game-won-overlay').classList.add('show');
+});
+
+sock.on('game_ended', d => {
+  showNotif('info','Game ended. The song was: ' + d.answer);
+});
+
+function closeGameWon() {
+  document.getElementById('game-won-overlay').classList.remove('show');
+}
+
+// ── Logs ──────────────────────────────────────────────
+sock.on('log', entry => appendLog(entry));
+
+sock.on('log_history', entries => {
+  const el = document.getElementById('logs-inner');
+  el.innerHTML = '';
+  entries.forEach(appendLog);
+});
+
+function appendLog(entry) {
+  const el  = document.getElementById('logs-inner');
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span class="log-ts">${esc(entry.ts)}</span><span class="log-msg">${esc(entry.msg)}</span>`;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+// ── Notifications ─────────────────────────────────────
+sock.on('notification', d => showNotif(d.type, d.msg));
+
+function showNotif(type, msg) {
+  const icons = { success:'✅', error:'❌', info:'ℹ️', warn:'⚠️' };
+  const c = document.getElementById('notif-container');
+  const n = document.createElement('div');
+  n.className = `notif ${type}`;
+  n.innerHTML = `<span class="notif-icon">${icons[type]||'•'}</span><span>${esc(msg)}</span>`;
+  c.appendChild(n);
+  setTimeout(() => { n.style.opacity='0'; n.style.transition='opacity 0.4s'; setTimeout(()=>n.remove(),400); }, 4000);
+}
+
+// ── Voice channel modal ───────────────────────────────
+sock.on('guilds_list', data => { guildsData = data; });
+
+function openVcModal() {
+  sock.emit('get_guilds');
+  setTimeout(() => {
+    const sel = document.getElementById('guild-select');
+    sel.innerHTML = '<option value="">Select server…</option>';
+    guildsData.forEach(g => { const o=document.createElement('option'); o.value=g.id; o.textContent=g.name; sel.appendChild(o); });
+    document.getElementById('channel-select').innerHTML = '<option value="">Select channel…</option>';
+    document.getElementById('vc-modal').classList.add('open');
+  }, 300);
+}
+
+function closeVcModal() { document.getElementById('vc-modal').classList.remove('open'); }
+
+function populateChannels() {
+  const gid = document.getElementById('guild-select').value;
+  const sel  = document.getElementById('channel-select');
+  sel.innerHTML = '<option value="">Select channel…</option>';
+  const guild = guildsData.find(g => g.id === gid);
+  if (!guild) return;
+  guild.channels.forEach(ch => {
+    const o = document.createElement('option');
+    o.value = ch.id;
+    o.textContent = `${ch.name} (${ch.members} members)`;
+    sel.appendChild(o);
+  });
+}
+
+function connectVc() {
+  const guild_id   = document.getElementById('guild-select').value;
+  const channel_id = document.getElementById('channel-select').value;
+  if (!guild_id || !channel_id) { showNotif('error','Select both a server and channel'); return; }
+  sock.emit('connect_vc', { guild_id, channel_id });
+  closeVcModal();
+}
+
+// ── Seek bar ──────────────────────────────────────────
+let _seekDragging = false;
+let _seekPos = 0;
+let _seekDur = 0;
+
+function fmtSecs(s) {
+  s = Math.max(0, Math.floor(s));
+  const m = Math.floor(s / 60), sec = s % 60;
+  return `${m}:${sec.toString().padStart(2,'0')}`;
+}
+
+function updateSeekBar(pos, dur) {
+  _seekPos = pos; _seekDur = dur;
+  const row = document.getElementById('seek-row');
+  const slider = document.getElementById('seek-slider');
+  const curEl = document.getElementById('seek-cur');
+  const durEl = document.getElementById('seek-dur');
+
+  if (!dur || dur <= 0) { row.style.display = 'none'; return; }
+  row.style.display = 'flex';
+
+  if (!_seekDragging) {
+    slider.max = dur;
+    slider.value = pos;
+    const pct = (pos / dur * 100).toFixed(1);
+    slider.style.background = `linear-gradient(to right, var(--cyan) ${pct}%, var(--border2) ${pct}%)`;
+  }
+  curEl.textContent = fmtSecs(_seekDragging ? slider.value : pos);
+  durEl.textContent = fmtSecs(dur);
+}
+
+function onSeekInput(el) {
+  _seekDragging = true;
+  const pct = (el.value / el.max * 100).toFixed(1);
+  el.style.background = `linear-gradient(to right, var(--cyan) ${pct}%, var(--border2) ${pct}%)`;
+  document.getElementById('seek-cur').textContent = fmtSecs(el.value);
+}
+
+function onSeekCommit(el) {
+  _seekDragging = false;
+  sock.emit('seek', { pos: parseFloat(el.value) });
+}
+
+// ── Tab switching ─────────────────────────────────────
+function switchTab(tab) {
+  document.getElementById('panel-search').style.display = tab === 'search' ? 'block' : 'none';
+  document.getElementById('panel-direct').style.display = tab === 'direct'  ? 'block' : 'none';
+  document.getElementById('tab-search').classList.toggle('active', tab === 'search');
+  document.getElementById('tab-direct').classList.toggle('active', tab === 'direct');
+}
+
+// ── YouTube Search ────────────────────────────────────
+function doYtSearch() {
+  const q = document.getElementById('yt-search-input').value.trim();
+  if (!q) return;
+  const btn = document.getElementById('yt-search-btn');
+  btn.disabled = true;
+  btn.textContent = '…';
+  document.getElementById('yt-results').innerHTML =
+    '<div class="yt-searching"><div class="spinner"></div><br>Searching YouTube…</div>';
+  sock.emit('search_yt', { query: q });
+}
+
+sock.on('search_results', data => {
+  const btn = document.getElementById('yt-search-btn');
+  btn.disabled = false;
+  btn.textContent = 'Search';
+  const el = document.getElementById('yt-results');
+
+  if (data.error) {
+    el.innerHTML = `<div class="yt-empty">❌ ${esc(data.error)}</div>`;
+    return;
+  }
+  if (!data.results || !data.results.length) {
+    el.innerHTML = '<div class="yt-empty">No results found</div>';
+    return;
+  }
+
+  el.innerHTML = data.results.map((r, i) => {
+    const views = fmtViews(r.view_count);
+    const thumb = r.thumb
+      ? `<img class="yt-thumb" src="${esc(r.thumb)}" alt="" onerror="this.outerHTML='<div class=yt-thumb-placeholder>🎵</div>'">`
+      : '<div class="yt-thumb-placeholder">🎵</div>';
+    return `<div class="yt-result" onclick="playResult(${i})">
+      ${thumb}
+      <div class="yt-info">
+        <div class="yt-title" title="${esc(r.title)}">${esc(r.title)}</div>
+        <div class="yt-meta">${esc(r.channel)}${views ? ' · ' + views + ' views' : ''} · ${esc(r.duration)}</div>
+      </div>
+      <button class="yt-play-btn" onclick="event.stopPropagation();playResult(${i})">▶</button>
+    </div>`;
+  }).join('');
+
+  // Store results for click handler
+  window._ytResults = data.results;
+});
+
+function playResult(idx) {
+  const r = (window._ytResults || [])[idx];
+  if (!r) return;
+  sock.emit('play', { query: r.url });
+  showNotif('info', `▶ Queuing: ${r.title}`);
+}
+
+function fmtViews(n) {
+  if (!n) return '';
+  if (n >= 1e9) return (n/1e9).toFixed(1) + 'B';
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+// ── Waveform ──────────────────────────────────────────
+function buildWaveform() {
+  const wf = document.getElementById('waveform');
+  wf.innerHTML = '';
+  for (let i=0;i<24;i++) {
+    const b = document.createElement('div');
+    b.className = 'waveform-bar';
+    const dur  = (0.4 + Math.random()*0.8).toFixed(2)+'s';
+    const h    = (12 + Math.floor(Math.random()*36))+'px';
+    b.style.setProperty('--dur', dur);
+    b.style.setProperty('--h', h);
+    b.style.height = '4px';
+    b.style.animationDelay = (Math.random()*0.5).toFixed(2)+'s';
+    wf.appendChild(b);
+  }
+}
+
+// ── Close modal on overlay click ─────────────────────
+document.getElementById('vc-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeVcModal();
+});
+
+// ── Utility ───────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
